@@ -97,15 +97,27 @@ class UnoCublasLoRABackend(TritonLoRABackend):
         # are handled separately by LoRAManager. Decoder-layer projections use
         # either the overlapped cuBLAS path or the Triton ReplicatedLinear path.
         supported = (ColumnParallelLinear, RowParallelLinear, ReplicatedLinear)
-        target_moe = {"gate_up_proj", "down_proj"}.issubset(target_modules)
+        target_routed_moe = {"gate_up_proj_moe", "down_proj_moe"}.issubset(
+            target_modules
+        )
+        target_shared_moe = {"gate_up_proj", "down_proj"}.issubset(target_modules)
         for module_name, module in base_model.named_modules():
             parts = module_name.split(".")
             named_target = bool(parts) and (
                 parts[-1] in target_modules or ".".join(parts[-2:]) in target_modules
             )
-            special_moe_target = target_moe and isinstance(
-                module, (FusedMoE, InklingBatchDenseMLP)
-            )
+            if isinstance(module, FusedMoE):
+                serves_routed_only = (
+                    not module.is_shared_fused_moe
+                    and not module.num_fused_shared_experts
+                )
+                special_moe_target = (
+                    target_routed_moe if serves_routed_only else target_shared_moe
+                )
+            else:
+                special_moe_target = target_shared_moe and isinstance(
+                    module, InklingBatchDenseMLP
+                )
             if not (named_target or special_moe_target):
                 continue
             if get_layer_id(module_name) is None:

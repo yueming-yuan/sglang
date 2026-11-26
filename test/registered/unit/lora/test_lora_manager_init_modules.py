@@ -69,6 +69,40 @@ class _ParallelLMHead(torch.nn.Module):
         )
 
 
+class TestDeepseekV4RoutedExpertLoRA(CustomTestCase):
+    def test_routed_expert_lora_hooks(self):
+        from sglang.srt.models.deepseek_v4 import DeepseekV4ForCausalLM
+
+        model = DeepseekV4ForCausalLM.__new__(DeepseekV4ForCausalLM)
+        model.config = SimpleNamespace(
+            hidden_size=128,
+            q_lora_rank=32,
+            num_attention_heads=4,
+            head_dim=16,
+            o_groups=2,
+            o_lora_rank=8,
+            moe_intermediate_size=64,
+            n_shared_experts=2,
+        )
+        self.assertTrue(model.should_apply_lora("model.layers.0.mlp.experts"))
+        self.assertFalse(
+            model.should_apply_lora("model.layers.0.self_attn.indexer.wq_b")
+        )
+        for raw, expected in (
+            ("layers.*.ffn.experts.w1", "gate_proj"),
+            ("layers.*.ffn.experts.w2", "down_proj"),
+            ("layers.*.ffn.experts.w3", "up_proj"),
+            ("layers.*.ffn.experts.*.w1", "gate_proj"),
+            ("layers.0.ffn.experts.0.w2", "down_proj"),
+            ("layers.*.ffn.shared_experts.w1", "gate_proj"),
+        ):
+            self.assertEqual(model.get_lora_target_module_name(raw), expected)
+        self.assertEqual(model.get_hidden_dim("gate_up_proj_moe", 0), (128, 128))
+        self.assertEqual(model.get_hidden_dim("down_proj_moe", 0), (64, 128))
+        with self.assertRaises(KeyError):
+            model.get_hidden_dim("indexer.wq_b", 0)
+
+
 class TestTiedLMHeadLoRA(CustomTestCase):
     def test_tied_head_gets_independent_wrapper_with_shared_base_weight(self):
         """An lm_head-only adapter must survive tied input/output embeddings."""

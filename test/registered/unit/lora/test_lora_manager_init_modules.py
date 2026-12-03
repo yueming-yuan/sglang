@@ -283,7 +283,10 @@ class TestAutoDetectTargets(CustomTestCase):
 class TestAttentionGateTargets(CustomTestCase):
     def test_attention_gate_is_explicit_and_never_stacked_with_mlp(self):
         """The attention gate used to become gate_up_proj, colliding with MLP LoRA."""
-        self.assertEqual(get_normalized_target_modules(["gate_proj"]), {"gate_up_proj"})
+        self.assertEqual(
+            get_normalized_target_modules(["gate_proj"]),
+            {"gate_up_proj", "gate_up_proj_moe"},
+        )
         self.assertEqual(
             get_normalized_target_modules(
                 ["model.layers.0.self_attn.gate_proj", "mlp.gate_proj"]
